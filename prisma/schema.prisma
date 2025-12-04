@@ -1,0 +1,287 @@
+// Prisma Schema for Mini-ERP + Client Portal
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  SUPERVISOR
+  OPERATOR
+  CLIENT
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  CONVERTED
+  LOST
+}
+
+enum ClaimStatus {
+  SUBMITTED
+  IN_REVIEW
+  RESOLVED
+}
+
+model User {
+  id            String   @id @default(uuid())
+  email         String   @unique
+  password      String
+  firstName     String
+  lastName      String
+  role          Role     @default(OPERATOR)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  createdLeads       Lead[]           @relation("LeadCreator")
+  assignedLeads      Lead[]           @relation("LeadOperator")
+  createdClients     Client[]         @relation("ClientCreator")
+  assignedClients    Client[]         @relation("ClientOperator")
+  createdClaims      Claim[]          @relation("ClaimCreator")
+  assignedClaims     Claim[]          @relation("ClaimAssignee")
+  leadComments       LeadComment[]
+  clientComments     ClientComment[]
+  claimComments      ClaimComment[]
+  
+  // Supervisor-Operator relationship
+  supervisedOperators SupervisorOperator[] @relation("Supervisor")
+  supervisedBy         SupervisorOperator[] @relation("Operator")
+  
+  // Activity logs
+  activities         ActivityLog[]
+
+  @@index([email])
+  @@index([role])
+  @@index([isActive])
+}
+
+model Lead {
+  id            String     @id @default(uuid())
+  firstName     String
+  lastName      String
+  email         String?
+  phone         String?
+  company       String?
+  status        LeadStatus @default(NEW)
+  notes         String?    @db.Text
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  // Relations
+  createdBy     User       @relation("LeadCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  createdById   String
+  
+  assignedTo    User?      @relation("LeadOperator", fields: [assignedToId], references: [id], onDelete: SetNull)
+  assignedToId  String?
+
+  client        Client?
+  
+  products      Product[]
+  comments      LeadComment[]
+  activities    ActivityLog[]
+
+  @@index([status])
+  @@index([assignedToId])
+  @@index([createdById])
+}
+
+model Client {
+  id            String   @id @default(uuid())
+  firstName     String
+  lastName      String
+  email         String   @unique
+  phone         String?
+  company       String?
+  address       String?
+  city          String?
+  state         String?
+  zipCode       String?
+  country       String?
+  notes         String?  @db.Text
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  createdBy     User     @relation("ClientCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  createdById   String
+
+  assignedTo    User?    @relation("ClientOperator", fields: [assignedToId], references: [id], onDelete: SetNull)
+  assignedToId  String?
+
+  leadId        String?  @unique
+  lead          Lead?    @relation(fields: [leadId], references: [id], onDelete: SetNull)
+
+  products      ClientProduct[]
+  claims        Claim[]
+  comments      ClientComment[]
+  activities    ActivityLog[]
+
+  @@index([assignedToId])
+  @@index([createdById])
+  @@index([email])
+}
+
+model Product {
+  id            String   @id @default(uuid())
+  name          String
+  description   String?  @db.Text
+  price         Decimal  @db.Decimal(10, 2)
+  category      String?
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  leads         Lead[]
+  clients       ClientProduct[]
+  activities    ActivityLog[]
+
+  @@index([isActive])
+  @@index([category])
+}
+
+model ClientProduct {
+  id            String   @id @default(uuid())
+  clientId      String
+  productId     String
+  assignedAt    DateTime @default(now())
+  notes         String?  @db.Text
+
+  client        Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  product       Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([clientId, productId])
+  @@index([clientId])
+  @@index([productId])
+}
+
+model Claim {
+  id            String      @id @default(uuid())
+  title         String
+  description   String      @db.Text
+  status        ClaimStatus @default(SUBMITTED)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  // Relations
+  createdBy     User        @relation("ClaimCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  createdById   String
+
+  assignedTo    User?       @relation("ClaimAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  assignedToId  String?
+
+  clientId      String
+  client        Client      @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  files         ClaimFile[]
+  comments      ClaimComment[]
+  activities    ActivityLog[]
+
+  @@index([status])
+  @@index([clientId])
+  @@index([assignedToId])
+  @@index([createdById])
+}
+
+model ClaimFile {
+  id            String   @id @default(uuid())
+  claimId       String
+  fileName      String
+  originalName  String
+  mimeType      String
+  size          Int
+  path          String
+  uploadedAt    DateTime @default(now())
+
+  claim         Claim    @relation(fields: [claimId], references: [id], onDelete: Cascade)
+
+  @@index([claimId])
+}
+
+model LeadComment {
+  id            String   @id @default(uuid())
+  leadId       String
+  userId       String
+  content      String   @db.Text
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  lead          Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([leadId])
+  @@index([userId])
+}
+
+model ClientComment {
+  id            String   @id @default(uuid())
+  clientId      String
+  userId        String
+  content       String   @db.Text
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  client        Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([clientId])
+  @@index([userId])
+}
+
+model ClaimComment {
+  id            String   @id @default(uuid())
+  claimId       String
+  userId        String
+  content       String   @db.Text
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  claim         Claim    @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([claimId])
+  @@index([userId])
+}
+
+model SupervisorOperator {
+  id            String   @id @default(uuid())
+  supervisorId  String
+  operatorId    String
+  assignedAt    DateTime @default(now())
+
+  supervisor    User     @relation("Supervisor", fields: [supervisorId], references: [id], onDelete: Cascade)
+  operator      User     @relation("Operator", fields: [operatorId], references: [id], onDelete: Cascade)
+
+  @@unique([supervisorId, operatorId])
+  @@index([supervisorId])
+  @@index([operatorId])
+}
+
+model ActivityLog {
+  id            String   @id @default(uuid())
+  entityType    String   // 'Lead', 'Client', 'Claim', 'Product', 'User'
+  entityId      String
+  action        String   // 'created', 'updated', 'deleted', 'assigned', 'status_changed'
+  description   String?  @db.Text
+  userId        String?
+  createdAt     DateTime @default(now())
+
+  user          User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  lead          Lead?    @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  client        Client?  @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  product       Product? @relation(fields: [entityId], references: [id], onDelete: Cascade)
+
+  @@index([entityType, entityId])
+  @@index([userId])
+  @@index([createdAt])
+}
+
